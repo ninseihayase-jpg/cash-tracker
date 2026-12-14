@@ -1388,30 +1388,54 @@ function resetFirebaseConfig(){
   if(confirm('Firebase設定をリセットしますか？')){localStorage.removeItem('fb_config');location.reload();}
 }
 
+const FB_JS='https://www.gstatic.com/firebasejs/10.12.0/';
+let fbAuth=null;
+async function fbSignIn(){
+  try{
+    const{GoogleAuthProvider,signInWithPopup}=await import(FB_JS+'firebase-auth.js');
+    await signInWithPopup(fbAuth,new GoogleAuthProvider());
+  }catch(e){
+    document.getElementById('sync-status').textContent='ログイン失敗（タップで再試行）';console.error(e);
+  }
+}
+
 async function initFirebase(config){
   try{
-    const{initializeApp}=await import('https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js');
-    const{getDatabase,ref,set,onValue}=await import('https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js');
-    const app=initializeApp(config);fbDB=getDatabase(app);useFirebase=true;
-    document.getElementById('sync-status').textContent='同期中…';
-    let firstLoad=true;
-    onValue(ref(fbDB,'/'),(snap)=>{
-      const v=snap.val();
-      if(firstLoad){
-        firstLoad=false;
-        const fbHasData=v&&(v.contributions||v.withdrawals||v.balances||v.milestones);
-        const localCount=Object.keys(data.contributions||{}).length+Object.keys(data.withdrawals||{}).length
-          +Object.keys(data.balances||{}).length+Object.keys(data.milestones||{}).length;
-        if(!fbHasData&&localCount>0){set(ref(fbDB,'/'),data).catch(console.error);return;}
-      }
-      if(v){data={contributions:v.contributions||{},withdrawals:v.withdrawals||{},
-        balances:v.balances||{},milestones:v.milestones||{}};saveLocal();renderAll();}
-      document.getElementById('sync-status').textContent='同期済み ✓';
-      document.getElementById('firebase-banner').style.display='none';
-      document.getElementById('firebase-ok-banner').style.display='block';
-      document.getElementById('fb-reset-wrap').style.display='block';
-    },(err)=>{document.getElementById('sync-status').textContent='接続エラー';console.error(err);});
+    const{initializeApp}=await import(FB_JS+'firebase-app.js');
+    const{getDatabase}=await import(FB_JS+'firebase-database.js');
+    const{getAuth,onAuthStateChanged}=await import(FB_JS+'firebase-auth.js');
+    const app=initializeApp(config);fbDB=getDatabase(app);fbAuth=getAuth(app);
+    const st=document.getElementById('sync-status');
+    st.style.cursor='pointer';st.onclick=()=>{if(!useFirebase)fbSignIn();};
+    st.textContent='同期中…';
+    let listening=false;
+    onAuthStateChanged(fbAuth,(user)=>{
+      if(!user){useFirebase=false;st.textContent='🔒 ログインして同期（タップ）';return;}
+      useFirebase=true;
+      if(!listening){listening=true;startSync();}
+    });
   }catch(e){document.getElementById('sync-status').textContent='接続失敗';console.error(e);}
+}
+
+async function startSync(){
+  const{ref,set,onValue}=await import(FB_JS+'firebase-database.js');
+  let firstLoad=true;
+  onValue(ref(fbDB,'/'),(snap)=>{
+    const v=snap.val();
+    if(firstLoad){
+      firstLoad=false;
+      const fbHasData=v&&(v.contributions||v.withdrawals||v.balances||v.milestones);
+      const localCount=Object.keys(data.contributions||{}).length+Object.keys(data.withdrawals||{}).length
+        +Object.keys(data.balances||{}).length+Object.keys(data.milestones||{}).length;
+      if(!fbHasData&&localCount>0){set(ref(fbDB,'/'),data).catch(console.error);return;}
+    }
+    if(v){data={contributions:v.contributions||{},withdrawals:v.withdrawals||{},
+      balances:v.balances||{},milestones:v.milestones||{}};saveLocal();renderAll();}
+    document.getElementById('sync-status').textContent='同期済み ✓';
+    document.getElementById('firebase-banner').style.display='none';
+    document.getElementById('firebase-ok-banner').style.display='block';
+    document.getElementById('fb-reset-wrap').style.display='block';
+  },(err)=>{document.getElementById('sync-status').textContent='接続エラー（権限なし？）';console.error(err);});
 }
 
 // ═══════════════════════════════════════
